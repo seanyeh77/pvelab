@@ -109,14 +109,14 @@ def multi_create(monkeypatch, empty_pve, sdn=True, room=None):
     monkeypatch.setattr(create, "ensure_gw_mac", lambda n: None)
     monkeypatch.setattr(networks.sdn, "wait_vnet", lambda node, n: checked.append(("vnet up", node)) or True)
     monkeypatch.setattr(create, "node_room", lambda: room or {A: {"mem": 10000, "disk": 100}, B: {"mem": 8192, "disk": 100}})
-    monkeypatch.setattr(create, "check_resources", lambda n, mem, node=None, *a: checked.append((n, mem, node)) or [])
+    monkeypatch.setattr(create, "check_resources", lambda n, mem, gb, node=None, *a: checked.append((n, mem, node)) or [])
     monkeypatch.setattr(create, "template_on", lambda t, h, asked=False, **kw: copies.append((t, h)) or (t if h == A else t + 100))
     monkeypatch.setattr(create, "ensure_snippet", lambda node=None: checked.append(("snippet", node)))
     monkeypatch.setattr(create, "copy_needed", lambda t, h, inv=None, gb=None: None)
     monkeypatch.setattr(create, "host_numbers", lambda hosts: {h: (None, (None, None)) for h in hosts})
 
     def clone(vmid, name, tpl, net, ip, rows, pw, cores, mem, disk, orig=None, board=None, mac=None, user="student",
-              owner=None, shared=False, prefix=None, profile=None):
+              owner=None, shared=False, prefix=None, profile=None, index=None):
         rows[vmid] = {"name": name}
         made.append((name, tpl, orig))
     monkeypatch.setattr(create, "clone_vm", clone)
@@ -347,7 +347,7 @@ def test_storage_and_memory_of_another_node(monkeypatch, empty_pve):
     assert resources.storage(B) == (85, 15) and resources.host_mem_mb(B) == (16384, 6144)
     with pytest.raises(LabError, match=f"local-lvm on {B}: the copy needs ~20.0 GB, only 15 GB free"):
         resources.check_copy_space(20, B)
-    short = resources.check_resources(4, 8192, B, *resources.host_numbers([B])[B])
+    short = resources.check_resources(4, 8192, resources.disk_need_gb([None] * 4), B, *resources.host_numbers([B])[B])
     assert f"memory on {B}: 4 new VM(s) need 8192 MB, only 6144 MB" in short[0]
     monkeypatch.setattr(resources, "pvesh_json", lambda path: [])            # the API call failed
     assert resources.storage(B) == (None, None) and resources.host_mem_mb(B) == (0, 0)

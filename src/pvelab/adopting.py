@@ -171,12 +171,6 @@ def fixed_address(conf):
     return (m.group(1), int(m.group(2)), opts.get("gw") or None) if m else None
 
 
-def disks(conf):
-    """A VM config's disks (ide/sata/scsi/virtio N that are no CD-ROM and no cloud-init drive), in key order."""
-    return sorted(k for k, v in conf.items() if re.fullmatch(r"(ide|sata|scsi|virtio)\d+", k)
-                  and "media=cdrom" not in str(v) and "cloudinit" not in str(v))
-
-
 def has_vendor_data(conf):
     """Whether a VM config's cloud-init has pvelab's vendor-data (cicustom vendor=local:snippets/SNIPPET, as its
     templates give their clones): it keeps the SSH host keys when cloud-init runs again (rename, net set)."""

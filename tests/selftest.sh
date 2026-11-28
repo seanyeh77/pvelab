@@ -310,7 +310,7 @@ echo "== pool"
 PL=pvelab-net$N1; TU=pvelab-net$N1@pve; TID="$TU!api"; TF=/etc/pve/priv/pvelab/tokens/net$N1.token; A3=net$N1-user03
 inpool() { pvesh get /pools/$PL --output-format json | python3 -c 'import json,sys
 d=json.load(sys.stdin); d=d[0] if isinstance(d,list) else d; print(" ".join(str(m.get("vmid")) for m in d["members"]))' \
-  | grep -qw "$1"; }
+  | { read -r m; for v; do [[ " $m " == *" $v "* ]] || return 1; done; }; }   # every VMID given is in $PL
 nodeof() { basename "$(dirname "$(dirname "$(ls /etc/pve/nodes/*/qemu-server/$1.conf)")")"; }
 api() {   # api METHOD PATH: the HTTP status of that call with the token (read from a file: no argument holds it)
   curl -ks -o /dev/null -w '%{http_code}' -X "$1" -H @<(printf 'Authorization: PVEAPIToken=%s\n' "$(cat $TF)") \
@@ -319,9 +319,9 @@ st() { api GET "/nodes/$(nodeof $1)/qemu/$1/status/current"; }
 acls() { pveum acl list --output-format json | python3 -c 'import json,sys
 print(sorted((a["path"], a["ugid"]) for a in json.load(sys.stdin) if a["ugid"].startswith(sys.argv[1])))' "$TU"; }
 check   "net pool net$N1"                   $L net pool $N1
-check   "... $A1 and $A2 in $PL"            bash -c "$(declare -f inpool); PL=$PL; inpool $(idof $A1) && inpool $(idof $A2)"
+check   "... $A1 and $A2 in $PL"            inpool "$(idof $A1)" "$(idof $A2)"
 check   "create one more on net$N1"         $L create 3 --net $N1 "${HERE[@]}"
-check   "... $A3 in $PL too"                bash -c "$(declare -f inpool); PL=$PL; inpool $(idof $A3)"
+check   "... $A3 in $PL too"                inpool "$(idof $A3)"
 check   "net token net$N1"                  bash -c "$L net token $N1 > $OUT.tok 2>&1"
 nocheck "... prints no secret"              grep -qFf <(cut -d= -f2 $TF) $OUT.tok
 check   "... file mode 600"                 test "$(stat -c %a $TF)" = 600

@@ -525,7 +525,7 @@ def test_a_boot_script_that_writes_etc_hosts_stops_the_rename(monkeypatch, capsy
     monkeypatch.setattr(renaming, "look_inside", lambda job: pytest.fail("went on"))
     for dry in (False, True):
         with pytest.raises(LabError, match="1 problem.*nothing was changed"):
-            renaming.rename("pve9", "arenapve", dry=dry)
+            renaming.node_rename("pve9", "arenapve", dry=dry)
     out = capsys.readouterr().out
     assert "/usr/local/sbin/update-hosts-ip on pve9 writes /etc/hosts with the name pve9" in out
     assert "would not start as arenapve" in out and "$(hostname -s) instead of pve9" in out
@@ -691,15 +691,6 @@ def test_restore_stops_every_host_before_anything_is_put_back():
              f"on {B} (the renamed host) only", "reboot"]
     assert [text.index(o) for o in order] == sorted(text.index(o) for o in order)
     assert text.count("reboot") == 1 and text.count("on every host:") == 3
-
-
-def test_rename_ignores_a_hangup_while_it_runs(monkeypatch):
-    import signal
-    got = []
-    monkeypatch.setattr(renaming, "rename", lambda old, new, dry=False: got.append(signal.getsignal(signal.SIGHUP)))
-    before = signal.getsignal(signal.SIGHUP)
-    renaming.node_rename(B, "workshop2")
-    assert got == [signal.SIG_IGN] and signal.getsignal(signal.SIGHUP) == before
 
 
 def test_the_old_name_stays_as_an_alias_until_the_reboot():

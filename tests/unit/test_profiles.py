@@ -37,7 +37,7 @@ def profile_dir(tmp_path, monkeypatch):
 def test_parse_reads_every_part(profile_dir):
     p = profiles.load("bench")
     assert p.qm == (("cpu", "host"), ("balloon", "0"), ("affinity", "0-3"))
-    assert p.disks == (50, 2) and p.disk_gb == 52
+    assert [gb for gb, _ in p.disks] == [50, 2] and p.disk_gb == 52
     assert p.qm_args("local-lvm") == ["--cpu", "host", "--balloon", "0", "--affinity", "0-3",
                                       "--scsi2", "local-lvm:50,discard=on,ssd=1", "--scsi3", "local-lvm:2,discard=on,ssd=1,iothread=1,cache=none"]
     assert p.snippet == "pvelab-bench.yaml"
@@ -134,16 +134,17 @@ def test_profile_is_set_before_the_initial_snapshot(monkeypatch, profile_dir):
     (_, fields), = [s for s in seen if s[0] == "record"]
     assert fields[301]["profile"] == "bench"
     cmds = [s for s in seen if s[0] != "record"]
-    assert cmds[:3] == TODAY[:3] and cmds[-2:] == TODAY[-2:]     # pvelab's own, then the profile's, then initial
-    assert cmds[3] == ["qm", "set", "301", "--cpu", "host", "--balloon", "0", "--affinity", "0-3",
-                       "--scsi2", "local-lvm:50,discard=on,ssd=1", "--scsi3", "local-lvm:2,discard=on,ssd=1,iothread=1,cache=none",
-                       "--cicustom", "vendor=local:snippets/pvelab-bench.yaml"]
-    assert len(cmds) == 6
+    assert len(cmds) == len(TODAY)                               # no qm set of its own: one with pvelab's
+    assert cmds[0] == TODAY[0] and cmds[2:] == TODAY[2:]         # the snapshot initial after it
+    assert cmds[1] == TODAY[1] + ["--cpu", "host", "--balloon", "0", "--affinity", "0-3",
+                                  "--scsi2", "local-lvm:50,discard=on,ssd=1",
+                                  "--scsi3", "local-lvm:2,discard=on,ssd=1,iothread=1,cache=none",
+                                  "--cicustom", "vendor=local:snippets/pvelab-bench.yaml"]
 
 
 def test_profile_without_cloud_init_keeps_the_templates_vendor_data(monkeypatch, profile_dir):
     cmds = [s for s in clone_commands(monkeypatch, user="user", profile=profiles.load("plain")) if s[0] != "record"]
-    assert cmds[3] == ["qm", "set", "301", "--numa", "1"]
+    assert cmds[1] == TODAY[1] + ["--numa", "1"]
 
 
 def test_create_checks_profiles_first_and_hands_them_on(monkeypatch, profile_dir, capsys):
@@ -165,9 +166,9 @@ def test_create_checks_profiles_first_and_hands_them_on(monkeypatch, profile_dir
 
 def test_space_check_counts_the_profile_disks():
     from pvelab import resources
-    assert resources.check_resources(2, 0, None, None, (10, 30)) == []
+    assert resources.check_resources(2, 0, resources.disk_need_gb([None] * 2), None, None, (10, 30)) == []
     need = 2 * resources.EST_DISK_GB + 52
-    assert f"~{need} GB may be needed" in resources.check_resources(2, 0, None, None, (10, 30), 52)[0]
+    assert f"~{need} GB may be needed" in resources.check_resources(2, 0, need, None, None, (10, 30))[0]
 
 
 def test_save_template_refuses_extra_disks(monkeypatch):
@@ -206,3 +207,10 @@ def test_disk_options_refused(profile_dir, line, why):
     (profile_dir / "bad.toml").write_text(f"[[disk]]\nsize = 5\n{line}\n")
     with pytest.raises(LabError, match=why):
         profiles.load("bad")
+
+
+def test_disk_need_counts_each_vms_profile(profile_dir):
+    from pvelab import resources
+    bench = profiles.load("bench")
+    assert resources.disk_need_gb([None, None]) == 2 * resources.EST_DISK_GB
+    assert resources.disk_need_gb([bench, None]) == 2 * resources.EST_DISK_GB + 52

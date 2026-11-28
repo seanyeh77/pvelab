@@ -4,6 +4,7 @@ import functools
 import ipaddress
 import re
 
+from . import config
 from .config import bridge, GUEST_USER, PUBLIC_HOST_FILE, PUBLIC_IP_URL, SSH_PORT_BASE, UPLINK
 from .credentials import cred_rows
 from . import nets
@@ -81,16 +82,17 @@ def forwarded(n):
     return ports(m) if m else set()
 
 
+def saved_host():
+    """The address saved with expose --host, else None."""
+    return config.read_text(config.PUBLIC_HOST_FILE).strip() or None
+
+
 @functools.cache
 def public_host():
     """Address users ssh to: the saved --host, else the public IP from ifconfig.me,
     else vmbr0's own IP."""
-    try:
-        h = open(PUBLIC_HOST_FILE).read().strip()
-        if h:
-            return h
-    except OSError:
-        pass
+    if h := saved_host():
+        return h
     try:
         ip = http_open(PUBLIC_IP_URL, timeout=5).read().decode().strip()
         return str(ipaddress.ip_address(ip))

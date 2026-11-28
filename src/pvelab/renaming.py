@@ -22,7 +22,6 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import time
 
 from . import joining, nodes, ui
@@ -847,18 +846,8 @@ def failure(job, e):
 # --- the command ---
 
 def node_rename(old, new, dry=False):
-    """`node rename OLD NEW`, or alone: finish the unfinished one. A hangup (the ssh session dropped) is
-    ignored while it runs: half-way through, the rename must go on to a step it can resume from."""
-    if dry:
-        return rename(old, new, dry)
-    hup = signal.signal(signal.SIGHUP, signal.SIG_IGN)
-    try:
-        return rename(old, new, dry)
-    finally:
-        signal.signal(signal.SIGHUP, hup)
-
-
-def rename(old, new, dry=False):
+    """`node rename OLD NEW`, or alone: finish the unfinished one. A hangup (the ssh session dropped) does
+    not stop it half-way (cli.keep_going_on_hangup): it goes on to a step it can resume from."""
     if pending():
         if dry:
             die(f"a rename is unfinished ({STATE_FILE}): run pvelab node rename to finish it")

@@ -189,6 +189,12 @@ def sorted_nets(nets):
     return sorted(set(nets) - {"", "dhcp"}, key=lambda n: (0, int(n), "") if n.isdigit() else (1, 0, n))
 
 
+def disks(conf):
+    """A VM config's disks (ide/sata/scsi/virtio N that are no CD-ROM and no cloud-init drive), in key order."""
+    return sorted(k for k, v in conf.items() if re.fullmatch(r"(ide|sata|scsi|virtio)\d+", k)
+                  and "media=cdrom" not in str(v) and "cloudinit" not in str(v))
+
+
 def has_cloudinit(conf):
     """Whether a VM config has a cloud-init drive (an ide/sata/scsi disk that is one)."""
     return any(re.fullmatch(r"(ide|sata|scsi)\d+", k) and "cloudinit" in str(v) for k, v in (conf or {}).items())

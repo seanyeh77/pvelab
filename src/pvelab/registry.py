@@ -17,7 +17,7 @@ import re
 import time
 from contextlib import contextmanager
 
-from .util import die
+from .util import die, replace_file
 
 REGISTRY = "/etc/pve/priv/pvelab/vms.json"
 REGISTRY_LOCK = "/etc/pve/priv/lock/pvelab-registry"
@@ -141,12 +141,8 @@ def update(changes, confs, kind="vms"):
                 if conf is None or uuid_of(conf) != have[v].get("uuid"):
                     data[k].pop(str(v))
         os.makedirs(os.path.dirname(REGISTRY), exist_ok=True)
-        new = REGISTRY + ".new"
-        with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            f.write(json.dumps({k: dict(sorted(data[k].items(), key=lambda kv: int(kv[0]))) for k in KINDS},
-                               indent=1) + "\n")
-        os.chmod(new, 0o600)
-        os.replace(new, REGISTRY)
+        replace_file(REGISTRY, json.dumps({k: dict(sorted(data[k].items(), key=lambda kv: int(kv[0])))
+                                           for k in KINDS}, indent=1) + "\n", 0o600)
         _cache = None
 
 

@@ -5,6 +5,7 @@ import shlex
 import os
 import shutil
 import signal
+import threading
 import subprocess
 import sys
 import time
@@ -184,15 +185,26 @@ def main(argv=None):
         return run_cmd(args)
     lock = lock or take_lock()
     start_log(LOG_DIR, name.replace(" ", "-"))
-    signal.signal(signal.SIGHUP, keep_going)    # an ssh session that drops does not stop it half-way
+    keep_going_on_hangup()                       # an ssh session that drops does not stop it half-way
     ensure_snippet()                             # hand clones of a template get the current vendor-data
     run_cmd(args)
 
 
-def keep_going(signum=None, frame=None):
-    """SIGHUP (the terminal went away: an ssh session dropped or closed) while a command changes things: it
-    goes on to its end, its output to its log only (a half-done create or run would leave VMs half set up),
-    and a question gets no answer (EOFError) instead of waiting for a terminal that is gone."""
+def keep_going_on_hangup():
+    """A command that changes things goes on to its end when its terminal goes away (an ssh session dropped
+    or closed: SIGHUP), as a half-done create or run would leave VMs half set up. SIGHUP is blocked, not
+    caught: the commands pvelab runs (qm, ssh, ...) inherit the blocked signal, so the hangup that bash sends
+    to the whole job does not stop the one running then either (dash resets the mask: sh -c does not keep it). A thread waits for it and detaches. Called
+    before any other thread starts (they inherit the mask), on a terminal only."""
+    if not any(os.isatty(fd) for fd in (0, 1, 2)):    # no terminal (cron, a pipe, tests): none to go away
+        return
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP})
+    threading.Thread(target=lambda: (signal.sigwait({signal.SIGHUP}), detach()), daemon=True).start()
+
+
+def detach():
+    """After the hangup: the output goes to the log only, and a question gets no answer (EOFError) instead
+    of waiting for a terminal that is gone."""
     null = os.open(os.devnull, os.O_RDWR)
     for fd in (0, 1, 2):
         os.dup2(null, fd)

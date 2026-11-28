@@ -47,6 +47,15 @@ def bridge_is_ours(n):
     return re.search(rf"^{re.escape(block_begin(n))}", open(config.IFACES).read(), re.M) is not None
 
 
+def gateway_host(n):
+    """The host with net n's gateway (and its isolation, ssh forwards), as far as this host knows: this one
+    when its block is here, else the host a take-over record names, else None."""
+    if bridge_is_ours(n):
+        return this_node()
+    entry = config.taken_entry(n)
+    return (entry[1].get("host") or None) if entry else None
+
+
 def gateway_elsewhere(n):
     """Where net n's gateway (and its isolation, ssh forwards) is when it is on another host, for a message:
     the host a take-over record names, else "another host"; None when it is here, or the net is no vnet in

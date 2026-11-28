@@ -5,16 +5,16 @@ import json
 import re
 import ssl
 
-from .. import config, nodes, VERSION
+from .. import config, VERSION, zones
 from ..adopting import stray_line, strays
 from ..blocks import block_label, blocks_load
 from ..config import GUEST_USER, is_external, is_plain, MAX_VMID, STORAGE, STORAGE_FULL_PCT
 from ..credentials import cred_rows
 from ..downs import reasons
-from ..expose import exposure, has_ssh_port, public_host, ssh_command, ssh_port
+from ..expose import exposure, has_ssh_port, public_host, saved_host, ssh_command, ssh_port
 from ..forwards import canonical, recorded
 from ..helptext import bad_usage
-from ..ifaces import bridge_is_ours
+from ..ifaces import gateway_host
 from ..inventory import (login_of, vm_value, inventory, managed, net_of, shared_numbers, sorted_nets,
                          vm_names, vm_statuses)
 from ..isolation import is_isolated
@@ -22,8 +22,8 @@ from ..args import net_arg, opt
 from .. import nets as netinfo
 from ..networks import vm_ip
 from ..nodes import multi, node_names, this_node
-from ..owners import owner_of, SHARED_GROUP
-from ..pools import vm_pools
+from ..owners import by_owner, owner_of, SHARED_GROUP
+from ..pools import user_cfg, vm_pools
 from ..resources import cpu_busy, free_mem, host_mem_mb, live, size_label, storage
 from ..templates import node_templates, template_label
 from ..ui import paint
@@ -249,28 +249,28 @@ def list_json(vms, rows, nets, only_net, only_exposed):
     except LabError as e:                    # a host that does not answer: the rest is still shown
         warn(f"VM status unknown: {e}")
         status = {}
-    pools, here = vm_pools(config.read_text(config.USER_CFG)), this_node()
+    pools, here, addrs = vm_pools(user_cfg()), this_node(), host_addresses()
     ca_sha256, ca_pem = ca_facts(config.read_text(config.PVE_CA))
     out, warnings = [], []
     for n in sorted_nets(shown):
-        plain, gw, name = is_plain(n), gateway_node(n), netinfo.net_name(n)
+        plain, name = is_plain(n), netinfo.net_name(n)
+        gw = None if plain else gateway_host(n)     # None: pvelab's own SDN nets elsewhere (only that host knows)
         known = gw == here                   # its isolation and forwards are in this host's interfaces file
         on = False if plain else (n in exposed) if known else None
 
-        def vm(i, index=False):
+        def vm(i, index=None, shared=False):
             c, r = vms[i], rows.get(i, {})
-            d = {"vmid": i, "name": c.get("name", "")} | ({"index": index} if index is not False else {})
+            d = {"vmid": i, "name": c.get("name", "")} | ({} if shared else {"index": index})
             return d | {"node": c.get("_node"), "pool": pools.get(i), "user": login_of(i, r, c),
                         "ip": r["ip"] if r.get("ip") not in (None, "", "-") else None,
                         "status": status.get(i, "unknown"),
                         "ssh_port": ssh_port(i) if on and i in fwd and has_ssh_port(i) else None}
-        groups = {}
-        for i in sorted(i for i in vms if nets[i] == n):
-            groups.setdefault(owner_of(vms[i]), []).append(i)
-        shared = groups.pop(SHARED_GROUP, [])
+        on_n = sorted(i for i in vms if nets[i] == n)
+        groups = by_owner({i: vms[i].get("name", "") for i in on_n}, vms)     # the shared VM left out
+        shared = [i for i in on_n if owner_of(vms[i]) == SHARED_GROUP]
         owners = []
         for key in sorted(groups):
-            idx = {i: vm_index(vms[i].get("name", ""), key, len(groups[key])) for i in groups[key]}
+            idx = {i: vm_index(vms[i], key, len(groups[key])) for i in groups[key]}
             hosts = sorted({vms[i].get("_node") or "?" for i in groups[key]})
             owners.append({"owner": key, "node": hosts[0] if len(hosts) == 1 else None,
                            "vms": [vm(i, idx[i]) for i in sorted(idx, key=lambda i: (idx[i] is None, idx[i] or 0, i))]})
@@ -280,41 +280,34 @@ def list_json(vms, rows, nets, only_net, only_exposed):
             warnings.append({"kind": "gateway_unknown", "net": name})
         out.append({"name": name, "number": None if plain else n, "cidr": None if plain else str(netinfo.cidr(n)),
                     "gateway": None if plain else str(netinfo.gateway(n)), "bridge": config.bridge(n),
-                    "gateway_node": gw, "internal_host": internal_host(gw),
+                    "gateway_node": gw, "internal_host": addrs.get(gw),
                     "isolated": False if plain else is_isolated(n) if known else None,
-                    "exposed": on, "shared": vm(shared[0]) if shared else None, "owners": owners})
-    print(json.dumps({"schema": 1, "pvelab": VERSION, "node": here, "public_host": saved_public_host(),
+                    "exposed": on, "shared": vm(shared[0], shared=True) if shared else None, "owners": owners})
+    print(json.dumps({"schema": 1, "pvelab": VERSION, "node": here, "public_host": saved_host(),
                       "cluster": {"ca_sha256": ca_sha256, "ca_pem": ca_pem}, "nets": out, "warnings": warnings},
                      indent=2))
 
 
-def vm_index(name, owner, count):
-    """Which of its owner's VMs a VM is: N of a name ending -N (NET-OWNER-N), 1 for an owner's only VM, else
-    None. A name ending -OWNER (an owner key of digits) has no -N."""
+def vm_index(conf, owner, count):
+    """Which of its owner's VMs a VM (its config) is: as recorded when it was made; a VM made before that: N of
+    a name ending -N (NET-OWNER-N), 1 for an owner's only VM, else None. A name ending -OWNER (an owner key of
+    digits) has no -N."""
+    if (rec := vm_value(conf, "index")).isdigit():
+        return int(rec)
+    name = conf.get("name", "")
     m = re.fullmatch(r".+-(\d+)", name)
     if m and not name.endswith(f"-{owner}"):
         return int(m.group(1))
     return 1 if count == 1 else None
 
 
-def gateway_node(n):
-    """The host with net n's gateway, isolation and ssh forwards: this one when its block is here, else the
-    host a take-over record names, else None (pvelab's own SDN nets: only that host knows; an external
-    bridge)."""
-    if is_plain(n):
-        return None
-    if bridge_is_ours(n):
-        return this_node()
-    entry = config.taken_entry(n)
-    return entry[1].get("host") if entry else None
-
-
-def internal_host(node):
-    """node's address on the hosts' network: its address in .members, else (this host) vmbr0's, else None."""
-    if node is None:
-        return None
-    return nodes.members().get(node, {}).get("ip") or (nodes.uplink_ip() if node == this_node() else None)
-
+def host_addresses():
+    """{host: its address on the hosts' network} (zones.addresses: what SDN's VXLAN uses), or {} when it
+    cannot be told: list --json says null instead of stopping."""
+    try:
+        return zones.addresses()
+    except (LabError, OSError):
+        return {}
 
 
 def ca_facts(text):
@@ -326,7 +319,3 @@ def ca_facts(text):
         return None, None
     return ":".join(f"{b:02X}" for b in hashlib.sha256(der).digest()), text
 
-
-def saved_public_host():
-    """The address saved with expose --host, else None: list --json never asks the outside."""
-    return config.read_text(config.PUBLIC_HOST_FILE).strip() or None

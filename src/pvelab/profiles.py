@@ -17,10 +17,11 @@ import os
 import re
 from dataclasses import dataclass
 
+from . import config
 from .config import SNIPPET_DIR
 from .helptext import bad_usage
 from .nodes import is_local, run_on, write_on
-from .util import LabError
+from .resources import MAX_DISK_GB
 
 try:
     import tomllib
@@ -33,18 +34,16 @@ QM_KEYS = {"cpu", "balloon", "affinity", "numa", "hugepages"}
 RESERVED = {"memory", "cores", "net0", "scsi0", "ipconfig0", "ciuser", "cipassword", "sshkeys", "name", "onboot"}
 CI_KEYS = {"bootcmd", "packages", "runcmd"}
 FIRST_DISK, LAST_DISK = 2, 30                # scsi2 .. scsi30 (PVE has scsi0-30)
-MAX_DISK_GB = 65536
 DISK_OPTS = {"discard": ("on", "ignore"), "ssd": ("0", "1"), "iothread": ("0", "1"),
              "cache": ("none", "writethrough", "writeback", "directsync", "unsafe")}   # [[disk]] options
-DISK_DEFAULTS = "discard=on,ssd=1"            # as scsi0 has (the templates'): space freed inside goes back to thin
+DISK_DEFAULTS = {"discard": "on", "ssd": "1"}            # as scsi0 has (the templates'): space freed inside goes back to thin
 
 
 @dataclass(frozen=True)
 class Profile:
     name: str
     qm: tuple = ()           # ((key, value as qm takes it), ...) in the file's order
-    disks: tuple = ()        # GB of each extra disk
-    disk_opts: tuple = ()    # each one's drive options as qm takes them ("discard=on,ssd=1", ...)
+    disks: tuple = ()        # ((GB, drive options as qm takes them: "discard=on,ssd=1"), ...): the extra disks
     ci: tuple = ()           # ((key, (YAML items, ...)), ...)
 
     @property
@@ -54,13 +53,12 @@ class Profile:
 
     @property
     def disk_gb(self):
-        return sum(self.disks)
+        return sum(gb for gb, _ in self.disks)
 
     def qm_args(self, storage):
         """The qm set options of [qm] and [[disk]] (new disks on storage, as scsi0's)."""
         out = [x for k, v in self.qm for x in (f"--{k}", v)]
-        for j, gb in enumerate(self.disks):
-            opts = self.disk_opts[j] if j < len(self.disk_opts) else DISK_DEFAULTS
+        for j, (gb, opts) in enumerate(self.disks):
             out += [f"--scsi{FIRST_DISK + j}", f"{storage}:{gb},{opts}"]
         return out
 
@@ -69,7 +67,7 @@ class Profile:
         parts = [f"{k}={v}" for k, v in self.qm]
         if self.disks:
             parts.append(f"{len(self.disks)} disk{'s' * (len(self.disks) > 1)} ("
-                         + ", ".join(f"{g} GB" for g in self.disks) + ")")
+                         + ", ".join(f"{g} GB" for g, _ in self.disks) + ")")
         if self.ci:
             parts.append("cloud-init " + "+".join(k for k, _ in self.ci))
         return ", ".join(parts) or "nothing"
@@ -126,12 +124,11 @@ def parse(name, text):
         no("disk: [[disk]] tables, each with size = \"50G\"")
     if len(disks) > LAST_DISK - FIRST_DISK + 1:
         no(f"at most {LAST_DISK - FIRST_DISK + 1} disks")
-    gbs, opts = [], []
+    sized = []
     for d in disks:
         if extra := sorted(set(d) - {"size"} - set(DISK_OPTS)):
             no(f"[[disk]] {', '.join(extra)}: not allowed (allowed: size, {', '.join(sorted(DISK_OPTS))})")
-        gbs.append(disk_gb(d.get("size"), no))
-        opts.append(disk_options(d, no))
+        sized.append((disk_gb(d.get("size"), no), disk_options(d, no)))
     ci = []
     for k, v in table(data, "cloud-init", no).items():
         if k not in CI_KEYS:
@@ -139,7 +136,7 @@ def parse(name, text):
         if not isinstance(v, list) or not v:
             no(f"[cloud-init] {k}: a list")
         ci.append((k, tuple(ci_item(k, x, no) for x in v)))
-    return Profile(name, tuple(qm), tuple(gbs), tuple(opts), tuple(ci))
+    return Profile(name, tuple(qm), tuple(sized), tuple(ci))
 
 
 def table(data, key, no):
@@ -166,7 +163,7 @@ def qm_value(k, v, no):
 
 def disk_options(d, no):
     """A [[disk]]'s drive options as qm takes them: DISK_DEFAULTS, then what the table sets (true/false: 1/0)."""
-    out = dict(x.split("=") for x in DISK_DEFAULTS.split(","))
+    out = dict(DISK_DEFAULTS)
     for k in DISK_OPTS:
         if k in d:
             v = d[k]
@@ -243,11 +240,8 @@ def copy_snippets(confs, to):
         done.add(s)
         f = f"{SNIPPET_DIR}/{s}"
         src = c.get("_node")
-        try:
-            text = open(f).read() if is_local(src) else run_on(src, "cat", f, quiet=True)
-        except (OSError, LabError):          # not there (here, or over ssh)
-            text = None
-        if text:
+        text = config.read_text(f) if is_local(src) else run_on(src, "cat", f, check=False, quiet=True)
+        if text:                             # else not there (here, or over ssh), or that host does not answer
             write_on(to, f, text)
         else:
             lost.append(s)
