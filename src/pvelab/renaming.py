@@ -848,10 +848,6 @@ def failure(job, e):
 def node_rename(old, new, dry=False):
     """`node rename OLD NEW`, or alone: finish the unfinished one. A hangup (the ssh session dropped) does
     not stop it half-way (cli.keep_going_on_hangup): it goes on to a step it can resume from."""
-    return rename(old, new, dry)
-
-
-def rename(old, new, dry=False):
     if pending():
         if dry:
             die(f"a rename is unfinished ({STATE_FILE}): run pvelab node rename to finish it")

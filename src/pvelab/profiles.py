@@ -21,6 +21,7 @@ from . import config
 from .config import SNIPPET_DIR
 from .helptext import bad_usage
 from .nodes import is_local, run_on, write_on
+from .resources import MAX_DISK_GB
 
 try:
     import tomllib
@@ -33,7 +34,6 @@ QM_KEYS = {"cpu", "balloon", "affinity", "numa", "hugepages"}
 RESERVED = {"memory", "cores", "net0", "scsi0", "ipconfig0", "ciuser", "cipassword", "sshkeys", "name", "onboot"}
 CI_KEYS = {"bootcmd", "packages", "runcmd"}
 FIRST_DISK, LAST_DISK = 2, 30                # scsi2 .. scsi30 (PVE has scsi0-30)
-MAX_DISK_GB = 65536
 DISK_OPTS = {"discard": ("on", "ignore"), "ssd": ("0", "1"), "iothread": ("0", "1"),
              "cache": ("none", "writethrough", "writeback", "directsync", "unsafe")}   # [[disk]] options
 DISK_DEFAULTS = {"discard": "on", "ssd": "1"}            # as scsi0 has (the templates'): space freed inside goes back to thin

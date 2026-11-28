@@ -316,7 +316,7 @@ def cmd_net_pool(args, dry=False):
             die(f"{name}'s API token reads its pool: pvelab net token {name} --off first")
         plan.do(f"remove PVE pool {pool}: its VMs leave it and stay as they are")
         if plan.go(dry):
-            pools.remove_pool(n)
+            pools.remove_pool(n, text)
             print(paint(f"{pool} removed", "green"))
         return
     inv, member = inventory(), pools.vm_pools(text)

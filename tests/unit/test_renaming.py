@@ -525,7 +525,7 @@ def test_a_boot_script_that_writes_etc_hosts_stops_the_rename(monkeypatch, capsy
     monkeypatch.setattr(renaming, "look_inside", lambda job: pytest.fail("went on"))
     for dry in (False, True):
         with pytest.raises(LabError, match="1 problem.*nothing was changed"):
-            renaming.rename("pve9", "arenapve", dry=dry)
+            renaming.node_rename("pve9", "arenapve", dry=dry)
     out = capsys.readouterr().out
     assert "/usr/local/sbin/update-hosts-ip on pve9 writes /etc/hosts with the name pve9" in out
     assert "would not start as arenapve" in out and "$(hostname -s) instead of pve9" in out

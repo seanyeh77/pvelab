@@ -119,10 +119,10 @@ def add_vms(n, vmids):
         pveum("pool", "modify", pool_name(n), "--vms", ",".join(map(str, sorted(vmids))))
 
 
-def remove_pool(n):
+def remove_pool(n, text):
     """Its members out (the VMs stay), then the pool."""
     p = pool_name(n)
-    m = pools(user_cfg()).get(p)
+    m = pools(text).get(p)
     if m is None:
         return
     if m["vms"]:
@@ -134,7 +134,7 @@ def remove_pool(n):
 
 # --- the token
 
-def role_problem(text=None):
+def role_problem(text):
     """Why ROLE cannot be used (it exists with other privileges), else None."""
     have = roles(text).get(ROLE)
     if have is not None and have != set(PRIVS):
@@ -211,7 +211,7 @@ def remove_with_net(n):
     text = user_cfg()
     if has_token(n, text):
         remove_token(n, off_steps(n, text))
-    remove_pool(n)
+    remove_pool(n, text)
 
 
 def remove_token(n, steps):
