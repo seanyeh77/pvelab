@@ -10,7 +10,7 @@ from .catalogue import TEMPLATES
 from .config import (DHCP_BRIDGE, UPLINK, HOST_LABEL, IMG_DIR, MAX_VMID, NODES_DIR, READY_TIMEOUT, SAVED_ID_START,
                      SNIPPET, SNIPPET_DIR, STORAGE, STORAGE_CFG, TPL_DISK)
 from .guest import guest_json
-from .inventory import inventory, read_conf, vm_exists, vm_status
+from .inventory import disks, inventory, read_conf, vm_exists, vm_status
 from .lifecycle import booting, first_boot_state
 from .nodes import is_local, node_of, on_node, used_vmids, write_on
 from .resources import check_copy_space, conf_disk_gb, confirm
@@ -531,9 +531,7 @@ def copied(line):
 
 def extra_disks(conf):
     """A VM config's disks other than scsi0 and its cloud-init drive (CD-ROMs not counted)."""
-    return sorted(k for k, v in (conf or {}).items()
-                  if re.fullmatch(r"(scsi|virtio|sata|ide)\d+", k) and k != "scsi0"
-                  and "cloudinit" not in str(v) and "media=cdrom" not in str(v))
+    return [k for k in disks(conf or {}) if k != "scsi0"]
 
 
 def save_template(src, name):

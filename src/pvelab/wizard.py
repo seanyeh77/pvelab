@@ -15,7 +15,7 @@ from .commands.adopt import adopt_problem
 from .commands.create import check_names, held_problem, login_name, per_owner_on, per_vm
 from .credentials import cred_rows
 from .catalogue import TEMPLATES
-from .config import (CORES, DEFAULT_TEMPLATE, EST_DISK_GB, is_plain, MEM, RUN_TIMEOUT_MAX, RUN_TIMEOUT_MIN, SDN_ZONE,
+from .config import (CORES, DEFAULT_TEMPLATE, is_plain, MEM, RUN_TIMEOUT_MAX, RUN_TIMEOUT_MIN, SDN_ZONE,
                      sdn_available, SNAP)
 from .networks import is_new_net
 from .inventory import has_cloudinit, inventory, lab_data, resolve, targets
@@ -25,7 +25,7 @@ from .nodes import members, multi, node_names, offline_nodes, online_nodes, this
 from .placement import bridge_host, fits, node_room
 from .renaming import bad_name
 from .templates import catalogue_find, check_template_name, copy_needed, is_saved, node_templates, template_status
-from .resources import full_disk, parse_cores, parse_disk, parse_mem, vm_stats
+from .resources import disk_need_gb, full_disk, parse_cores, parse_disk, parse_mem, vm_stats
 from .scripts import expose_warning, parse_chain
 from .form import Field, Form, fits_screen
 from .forwards import parse as parse_forward
@@ -194,16 +194,17 @@ def ask_size(of="", defaults=(CORES, MEM, "")):
                 check=valid(full_disk)))
 
 
-def ask_where(net, tpls, mem):
+def ask_where(net, tpls, mem, profs=None):
     """create's "Where" question (2 or more hosts only): --node auto or --node NAME, as argv words, or []
-    when there is nothing to ask. tpls: the template of each of an owner's VMs (aliases); mem: their MB."""
+    when there is nothing to ask. tpls: the template of each of an owner's VMs (aliases); mem: their MB;
+    profs: their profiles (None: none)."""
     if not multi():                          # one host, or no cluster: nothing is asked, as before
         return []
     pin = bridge_host(net)
     if pin:                                  # a plain bridge exists on one host: its VMs stay there
         print(paint(f"  {nets.net_name(net) if nets.resolve(net) else 'the new net'} is on {pin} only", "dim"))
         return []
-    need, gb = sum(mem), len(mem) * EST_DISK_GB    # one owner: all their VMs, as create counts them
+    need, gb = sum(mem), disk_need_gb(profs or [None] * len(mem))    # one owner: all their VMs, as create counts
     room = node_room()
     print(paint(f"  {'HOST':<14} {'MEM FREE':>9} {'DISK FREE':>10}  OWNERS THAT FIT", "dim"))
     for n, r in sorted(room.items()):
@@ -459,10 +460,14 @@ class CreateForm:
                 mems = per_vm("--memory", self.col(v, "mem", shape), per, parse_mem)
             except LabError:                    # not a size yet (UsageError too): what fits by the default
                 mems = [MEM] * per
+            try:
+                profs = per_vm("--profile", v["profile"], per, profiles.per_vm_arg) if v.get("profile") else None
+            except LabError:                    # not a profile (yet): counted without
+                profs = None
             out.append(Field("where", "Where", "choice",
                              [("auto", "spread by free space")] + [(h, f"all on {h}") for h in sorted(room)],
                              notes=[f"{h}: {r['mem'] / 1024:.1f} GB memory, {r['disk']} GB disk free;"
-                                    f" {fit_text(fits(r, sum(mems), len(mems) * EST_DISK_GB))}"
+                                    f" {fit_text(fits(r, sum(mems), disk_need_gb(profs or [None] * per)))}"
                                     for h, r in sorted(room.items())]))
         return out
 
@@ -675,7 +680,9 @@ class Wizard:
                        check=check_profile(per))
             argv += ["--profile", prof] if prof.strip(",") else []
         mems = per_vm("--memory", size[1] if size else MEM, per, parse_mem)
-        return argv + ask_where(n or net, tpl.split(","), mems)     # last: every size is known
+        profs = per_vm("--profile", argv[argv.index("--profile") + 1], per, profiles.per_vm_arg) \
+            if "--profile" in argv else None
+        return argv + ask_where(n or net, tpl.split(","), mems, profs)     # last: every size is known
 
     @staticmethod
     def net_key(a):

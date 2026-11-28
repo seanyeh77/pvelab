@@ -50,14 +50,15 @@ def new_tags(tags, net, drop=()):
 
 
 def clone_vm(vmid, name, tpl, net, ip, rows, pw, cores, mem, disk_gb, orig=None, board=None, mac=None,
-             user=GUEST_USER, owner=None, shared=False, prefix=None, profile=None):
+             user=GUEST_USER, owner=None, shared=False, prefix=None, profile=None, index=None):
     """Clone template tpl to vmid and set it up. orig: when tpl is a copy of a template on another
     node, that template's VMID (its record names it, so labels stay the same everywhere). mac: a
     fixed MAC for its network card (a shared VM's), else PVE picks one. user: its login; owner: whose it
     is, shared: the net's shared VM (both in its record: its name need not tell; owners.py).
     board: the live board that shows the stages (else one line is printed). profile: a profiles.Profile,
-    set after pvelab's settings and before 'initial' (so every rollback keeps it); its snippet must be on
-    tpl's node already (profiles.ensure). The net's pool (net pool), when it has one, gets it."""
+    set with pvelab's settings, before 'initial' (so every rollback keeps it); its snippet must be on
+    tpl's node already (profiles.ensure). The net's pool (net pool), when it has one, gets it. index: which
+    of its owner's VMs it is (1 for -1), recorded (list --json)."""
     ipcfg = ip_config(net, ip)
     where = f"VMID {vmid}, {nets.net_name(net)}{' ' + ip if ip else ''}, template {tpl}"
     if board:
@@ -73,7 +74,8 @@ def clone_vm(vmid, name, tpl, net, ip, rows, pw, cores, mem, disk_gb, orig=None,
     legacy.write({vmid: {"name": name, "net": net, "ip": ip or None, "user": user, "password": pw,   # recorded
                          "template": str(orig or tpl), "owner": None if shared else owner,    # now: destroy
                          "role": SHARED if shared else None, "prefix": prefix,      # can remove it if a step fails
-                         **({"profile": profile.name} if profile else {})}})
+                         **({"profile": profile.name} if profile else {}),
+                         **({"index": index} if index else {})}})
     args = ["set", vmid,
             "--memory", mem, "--cores", cores, "--onboot", 1, "--net0", f"virtio{'=' + mac if mac else ''},bridge={bridge(net)}",
             "--ipconfig0", ipcfg, "--ciuser", user, "--cipassword", pw,
@@ -83,11 +85,11 @@ def clone_vm(vmid, name, tpl, net, ip, rows, pw, cores, mem, disk_gb, orig=None,
     conf = read_conf(vmid)
     if (conf or {}).get("description"):     # the template's (pvelab wrote it), copied by qm clone
         args += ["--delete", "description"]
+    if profile:
+        args += profile_args(profile, conf)
     qm(*args, data=ssh_keys())
     if disk_gb and disk_gb > conf_disk_gb(conf):   # grown on first boot by cloud-init
         qm("disk", "resize", vmid, "scsi0", f"{disk_gb}G")
-    if profile:
-        set_profile(qm, vmid, profile, conf)
     qm("snapshot", vmid, SNAP_INITIAL, "--description", "pvelab: before first boot")
     rows[vmid] = {"name": name, "user": user, "password": pw, "net": net, "ip": ip or "-"}
     if board:
@@ -95,15 +97,14 @@ def clone_vm(vmid, name, tpl, net, ip, rows, pw, cores, mem, disk_gb, orig=None,
     qm("start", vmid)
 
 
-def set_profile(qm, vmid, profile, conf):
-    """Profile settings of a new clone (conf: its config after qm clone): [qm], new disks on scsi0's
-    storage, and cicustom vendor= the profile's snippet. One qm set."""
+def profile_args(profile, conf):
+    """The qm set options of a profile for a new clone (conf: its config after qm clone): [qm], new disks on
+    scsi0's storage, and cicustom vendor= the profile's snippet; set with pvelab's own (none is one of them)."""
     storage = str((conf or {}).get("scsi0") or STORAGE).split(":")[0] or STORAGE
     args = profile.qm_args(storage)
     if profile.snippet:
         args += ["--cicustom", profiles.cicustom((conf or {}).get("cicustom"), profile)]
-    if args:
-        qm("set", vmid, *args)
+    return args
 
 
 def boot(vmid, node, board, first=("start",), stage="starting", wait="booting", said="", see="its console"):

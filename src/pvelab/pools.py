@@ -10,7 +10,7 @@ import os
 
 from . import config, nets
 from .config import is_plain
-from .util import die, run
+from .util import die, replace_file, run
 
 PREFIX = "pvelab-"
 ROLE = "LabAudit"                        # PVE refuses role IDs that start with PVE (any case)
@@ -24,7 +24,9 @@ def user_cfg():
 
 
 def lines(text, kind):
-    """The fields after kind of each user.cfg line of that kind (pool:NAME:COMMENT:VMIDS:STORAGES: ...)."""
+    """The fields after kind of each user.cfg line of that kind (pool:NAME:COMMENT:VMIDS:STORAGES: ...).
+    text: user.cfg's text, if read already (else read now: callers pass one read along to agree)."""
+    text = user_cfg() if text is None else text
     return [f[1:] for f in (line.strip().split(":") for line in text.splitlines()) if f[0] == kind]
 
 
@@ -34,7 +36,6 @@ def ids(field):
 
 def pools(text=None):
     """{pool: {"vms": [vmid, ...], "storage": [id, ...]}} of user.cfg's text."""
-    text = user_cfg() if text is None else text
     return {f[0]: {"vms": [int(v) for v in ids(f[2]) if v.isdigit()] if len(f) > 2 else [],
                    "storage": ids(f[3]) if len(f) > 3 else []} for f in lines(text, "pool") if f}
 
@@ -46,21 +47,21 @@ def vm_pools(text):
 
 def roles(text=None):
     """{role: set of privileges} of user.cfg's own roles (PVE's built-in ones are not in it)."""
-    return {f[0]: set(ids(f[1])) if len(f) > 1 else set() for f in lines(user_cfg() if text is None else text, "role")}
+    return {f[0]: set(ids(f[1])) if len(f) > 1 else set() for f in lines(text, "role")}
 
 
 def acls(text=None):
     """[(path, user or token, role)] of user.cfg's ACL lines (acl:PROPAGATE:PATH:WHO,...:ROLE,...:)."""
-    return [(f[1], who, role) for f in lines(user_cfg() if text is None else text, "acl") if len(f) > 3
+    return [(f[1], who, role) for f in lines(text, "acl") if len(f) > 3
             for who in ids(f[2]) for role in ids(f[3])]
 
 
 def users(text=None):
-    return {f[0] for f in lines(user_cfg() if text is None else text, "user") if f}
+    return {f[0] for f in lines(text, "user") if f}
 
 
 def tokens(text=None):
-    return {f[0] for f in lines(user_cfg() if text is None else text, "token") if f}
+    return {f[0] for f in lines(text, "token") if f}
 
 
 def suffix(n):
@@ -195,13 +196,10 @@ def make_token(n, steps):
 
 def save_secret(n, secret):
     """TOKEN_DIR/NAME.token (mode 0600): ID=SECRET, what follows PVEAPIToken= in an Authorization header.
-    Written into a new file, then moved over the old one (pmxcfs: no chmod of a file in place)."""
+    Written whole (util.replace_file): a reader never sees half of it."""
     path = token_file(n)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    new = path + ".new"
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        f.write(f"{token_of(n)}={secret}\n")
-    os.replace(new, path)
+    replace_file(path, f"{token_of(n)}={secret}\n", 0o600)
 
 
 def with_net(n):

@@ -2,14 +2,14 @@
 nets becomes pvelab's - its record is written and the net's rules follow it. Nothing in the VM changes."""
 
 from .. import accounts, nets, pools, registry
-from ..adopting import (adopt_net, check_agent, disks, fixed_address, has_vendor_data, login, nics, owner_key,
+from ..adopting import (adopt_net, check_agent, fixed_address, has_vendor_data, login, nics, owner_key,
                         owner_problem, pick_ip, pvelab_bridges, shared_problem, strays)
 from ..args import opt
 from ..config import is_sdn, SNAP, SNIPPET
 from ..credentials import cred_rows
 from ..expose import busy_ports, is_exposed, port_problem, ssh_port
 from ..helptext import bad_usage
-from ..inventory import has_cloudinit, inventory, is_managed, on_net, snapshot_names, vm_status
+from ..inventory import disks, has_cloudinit, inventory, is_managed, on_net, snapshot_names, vm_status
 from ..isolation import is_isolated
 from ..networks import ensure_gw_mac, refresh_net
 from ..nodes import require_quorum, this_node
@@ -146,7 +146,7 @@ def cmd_adopt(args, dry=False):
     plan.do(f"{net}'s rules follow it: {', '.join(rules)}")
     in_pool = pools.vm_pools(pools.user_cfg()).get(vmid)
     pool = pools.pool_name(n) if pools.has_pool(n) else None
-    if pool and in_pool is None:
+    if join := pool and in_pool is None:      # into the net's pool: the plan says it, then it is done
         plan.do(f"put it in {net}'s PVE pool {pool}")
     elif pool and in_pool != pool:
         plan.warn(f"{name} is in PVE pool {in_pool}: left there (not in {net}'s pool {pool})")
@@ -194,7 +194,7 @@ def cmd_adopt(args, dry=False):
         return
 
     registry.update({vmid: record}, {vmid: conf})
-    if pool and in_pool is None:
+    if join:
         pools.add_vms(n, [vmid])
     try:
         if is_sdn(n) and node != this_node():    # its first VM on another host: the gateway's fixed MAC

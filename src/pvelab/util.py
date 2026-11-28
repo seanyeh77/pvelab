@@ -223,10 +223,10 @@ def write_file(path, text, mode=0o644):
 
 
 def replace_file(path, text, mode=None):
-    """Write text to path whole: into path.new (chmod mode, if given), then moved over path, so a reader
-    never sees half of it."""
+    """Write text to path whole: into path.new (made with mode, if given: never readable by others, not even
+    for a moment), then moved over path, so a reader never sees half of it."""
     new = path + ".new"
-    with open(new, "w") as f:
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666 if mode is None else mode), "w") as f:
         f.write(text)
     if mode is not None:
         os.chmod(new, mode)

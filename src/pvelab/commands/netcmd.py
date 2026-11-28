@@ -249,10 +249,11 @@ def cmd_net_rename(args, dry=False):
             bad_usage(f"{args[1]} has no VMs of pvelab's: no --rename-vms")
         return vnet_rename(vn, args[2], dry)
     n = nets.resolve(args[1])
-    if n is not None and (pools.has_pool(n) or pools.has_token(n)):     # both are named after the net
+    text = pools.user_cfg()
+    if n is not None and ((tok := pools.has_token(n, text)) or pools.has_pool(n, text)):   # named after the net
         name = nets.net_name(n)
-        die(f"{name} has a PVE pool{' and an API token' if pools.has_token(n) else ''} named after it: "
-            + (f"pvelab net token {name} --off, then " if pools.has_token(n) else "")
+        die(f"{name} has a PVE pool{' and an API token' if tok else ''} named after it: "
+            + (f"pvelab net token {name} --off, then " if tok else "")
             + f"pvelab net pool {name} --off first (make them again after the rename)")
     net_rename(args[1], args[2], dry=dry, rename_vms=vms)
 
@@ -294,8 +295,7 @@ def pool_net(args, flags):
     rest = [a for a in args[1:] if a not in flags]
     seen = {a for a in args[1:] if a in flags}
     if len(rest) != 1 or rest[0].startswith("-") or len(seen) > 1:
-        bad_usage(f"pvelab net {args[0]} NAME" + "".join(f" [{f}]" for f in flags) if len(flags) < 2
-                  else f"pvelab net {args[0]} NAME [{' | '.join(flags)}]")
+        bad_usage(f"pvelab net {args[0]} NAME [{' | '.join(flags)}]")
     n = net_arg(rest[0])
     if is_plain(n):
         die(f"{nets.net_name(n)} is not pvelab's network: no pool for it")

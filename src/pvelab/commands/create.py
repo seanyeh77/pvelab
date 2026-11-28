@@ -21,7 +21,7 @@ from ..networks import (ensure_bridge, ensure_dhcp_bridge, ensure_gw_mac, foreig
                         refresh_net, repair_rules, vnet_up)
 from ..nodes import is_local, multi, online_host, require_quorum, this_node, used_vmids
 from ..placement import bridge_host, node_room, place
-from ..resources import (check_copy_space, check_resources, conf_disk_gb, full_disk, host_numbers, parse_cores,
+from ..resources import (check_copy_space, check_resources, disk_need_gb, conf_disk_gb, full_disk, host_numbers, parse_cores,
                          parse_mem)
 from ..scripts import expose_warning, parse_chain, run_and_snapshot, snapshot_all
 from ..templates import copy_needed, ensure_snippet, resolve_template, template_on
@@ -145,10 +145,10 @@ def allowed_hosts(net, node):
         f"or pvelab zone set {z} --nodes ...")
 
 
-def placement(keys, mem, per, node, inv, allowed, hosts, net=None, extra_gb=0):
+def placement(keys, mem, per, node, inv, allowed, hosts, net=None, gb=None):
     """{owner: host} for owners. One host (hosts false): all here, no placement. Else owners who
     already have a VM keep its host, the others go where there is room. allowed: allowed_hosts(net, node);
-    extra_gb: one owner's profile disks."""
+    gb: one owner's storage (default: per clones, disk_need_gb)."""
     if not hosts:
         return dict.fromkeys(keys, this_node())
     fixed = {}
@@ -159,7 +159,7 @@ def placement(keys, mem, per, node, inv, allowed, hosts, net=None, extra_gb=0):
         if s in keys and s not in fixed:
             fixed[s] = c["_node"]
     need = sum(mem[k] for k in range(per))   # one owner: all their VMs
-    return place(keys, need, per * EST_DISK_GB + extra_gb, node_room(), None if node == "auto" else node,
+    return place(keys, need, per * EST_DISK_GB if gb is None else gb, node_room(), None if node == "auto" else node,
                  allowed, fixed)
 
 
@@ -170,12 +170,11 @@ def forced(plan, problems):
 
 
 def build_plan(todo, keys, tpl, mem, per, chains, net, node, allowed, isolate, expose, inv, hosts, shared, key,
-               login, login_default, checked=False, profs=None):
+               login, login_default, checked, profs):
     """Step 1: what create will do and every warning about it, asked once. Returns (where, used, need,
     copies): {owner: host}, the hosts used, {host: the templates its VMs are cloned from}, and
     {(template, host): GB} of the template copies the plan makes. key: {name: owner}; login: {name: (user,
     password or None)}; profs: each of an owner's VMs' profile (or None)."""
-    profs = profs or [None] * per
     plan = Plan()
     if expose:                               # ssh from outside: weak passwords are at risk without harden
         for line in expose_warning(chains, per):
@@ -210,8 +209,8 @@ def build_plan(todo, keys, tpl, mem, per, chains, net, node, allowed, isolate, e
     if "root" in users:
         plan.warn("root logs in over ssh with its password" + (" from outside (--expose): use --script harden"
                                                                if expose else ""))
-    extra = [p.disk_gb if p else 0 for p in profs]          # GB of profile disks, per VM -k
-    where = placement(keys, mem, per, node, inv, allowed, hosts, net, sum(extra))
+    gbs = [disk_need_gb([p]) for p in profs]               # GB per VM -k: the clone, its profile's disks
+    where = placement(keys, mem, per, node, inv, allowed, hosts, net, sum(gbs))
     on = {name: where[key[name]] for name, _ in todo}
     used = sorted(set(where.values()))
     if hosts and not bridge_host(net):       # before the question: nothing copied or written yet
@@ -220,7 +219,7 @@ def build_plan(todo, keys, tpl, mem, per, chains, net, node, allowed, isolate, e
     for h in used:
         mine = [k for name, k in todo if on[name] == h]
         forced(plan, check_resources(len(mine), sum(mem[k] for k in mine), h, *numbers[h],
-                                     sum(extra[k] for k in mine)))
+                                     sum(gbs[k] for k in mine)))
     if hosts:
         count_on = Counter(where.values())
         plan.do(f"place it on {used[0]}" if shared else
@@ -694,7 +693,7 @@ def create(args):
                          mac=shared_mac(net) if shared else None, user=user,
                          owner=key[name], shared=shared,
                          prefix=None if accts or shared or name_opt else prefix,
-                         profile=profs[k])
+                         profile=profs[k], index=None if shared else k + 1)
             except LabError as e:
                 board.fail(vmid, f"clone: {e}")
             given[vmid] = {"name": name, "user": user, "password": pw}

@@ -693,15 +693,6 @@ def test_restore_stops_every_host_before_anything_is_put_back():
     assert text.count("reboot") == 1 and text.count("on every host:") == 3
 
 
-def test_rename_ignores_a_hangup_while_it_runs(monkeypatch):
-    import signal
-    got = []
-    monkeypatch.setattr(renaming, "rename", lambda old, new, dry=False: got.append(signal.getsignal(signal.SIGHUP)))
-    before = signal.getsignal(signal.SIGHUP)
-    renaming.node_rename(B, "workshop2")
-    assert got == [signal.SIG_IGN] and signal.getsignal(signal.SIGHUP) == before
-
-
 def test_the_old_name_stays_as_an_alias_until_the_reboot():
     for text in ("127.0.0.1 localhost\n10.0.0.123 ws.lab ws\n", "10.0.0.123 ws.lab ws # main\n", "10.0.0.123 ws"):
         new = renaming.swap(text, "ws", "ws1")

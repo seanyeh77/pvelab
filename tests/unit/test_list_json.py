@@ -116,6 +116,13 @@ def test_owner_key_of_digits_is_no_index(capsys):
     assert listed(capsys)["nets"][0]["owners"][0]["vms"][0]["index"] == 1
 
 
+def test_recorded_index_wins_over_the_name(capsys):
+    record(201, "renamed", owner="alice", index=2)             # made as -2, renamed since
+    record(202, "demo-alice-1", owner="alice", index=1)
+    vms = listed(capsys)["nets"][0]["owners"][0]["vms"]
+    assert [(v["vmid"], v["index"]) for v in vms] == [(202, 1), (201, 2)]
+
+
 def test_gateway_on_another_host(capsys, lab):
     (lab / "interfaces").write_text("")                         # net 40's block is not here
     record(201, "net40-alice-1", owner="alice")
