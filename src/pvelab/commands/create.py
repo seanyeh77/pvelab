@@ -5,7 +5,7 @@ import re
 from collections import Counter
 
 from .. import config
-from ..config import (bridge, in_sdn, is_external, is_plain, taken_over, CORES, DEFAULT_TEMPLATE, EST_DISK_GB, GUEST_USER, ID_START, is_sdn, MEM, PREFIX,
+from ..config import (bridge, in_sdn, is_external, is_plain, taken_over, CORES, DEFAULT_TEMPLATE, GUEST_USER, ID_START, is_sdn, MEM, PREFIX,
                       SNAP)
 from .. import accounts, netcheck, nets, profiles, registry, sdn, ui, zones
 from ..credentials import cred_rows, gen_password
@@ -145,10 +145,10 @@ def allowed_hosts(net, node):
         f"or pvelab zone set {z} --nodes ...")
 
 
-def placement(keys, mem, per, node, inv, allowed, hosts, net=None, gb=None):
+def placement(keys, mem, gbs, per, node, inv, allowed, hosts, net=None):
     """{owner: host} for owners. One host (hosts false): all here, no placement. Else owners who
     already have a VM keep its host, the others go where there is room. allowed: allowed_hosts(net, node);
-    gb: one owner's storage (default: per clones, disk_need_gb)."""
+    mem, gbs: MB and GB of each of an owner's VMs."""
     if not hosts:
         return dict.fromkeys(keys, this_node())
     fixed = {}
@@ -158,9 +158,8 @@ def placement(keys, mem, per, node, inv, allowed, hosts, net=None, gb=None):
         s = owner_of(c)
         if s in keys and s not in fixed:
             fixed[s] = c["_node"]
-    need = sum(mem[k] for k in range(per))   # one owner: all their VMs
-    return place(keys, need, per * EST_DISK_GB if gb is None else gb, node_room(), None if node == "auto" else node,
-                 allowed, fixed)
+    return place(keys, sum(mem[:per]), sum(gbs[:per]), node_room(),     # one owner: all their VMs
+                 None if node == "auto" else node, allowed, fixed)
 
 
 def forced(plan, problems):
@@ -210,7 +209,7 @@ def build_plan(todo, keys, tpl, mem, per, chains, net, node, allowed, isolate, e
         plan.warn("root logs in over ssh with its password" + (" from outside (--expose): use --script harden"
                                                                if expose else ""))
     gbs = [disk_need_gb([p]) for p in profs]               # GB per VM -k: the clone, its profile's disks
-    where = placement(keys, mem, per, node, inv, allowed, hosts, net, sum(gbs))
+    where = placement(keys, mem, gbs, per, node, inv, allowed, hosts, net)
     on = {name: where[key[name]] for name, _ in todo}
     used = sorted(set(where.values()))
     if hosts and not bridge_host(net):       # before the question: nothing copied or written yet
@@ -218,8 +217,8 @@ def build_plan(todo, keys, tpl, mem, per, chains, net, node, allowed, isolate, e
     numbers = host_numbers(used)             # {host: (MB available, storage())}, read once for the checks
     for h in used:
         mine = [k for name, k in todo if on[name] == h]
-        forced(plan, check_resources(len(mine), sum(mem[k] for k in mine), h, *numbers[h],
-                                     sum(gbs[k] for k in mine)))
+        forced(plan, check_resources(len(mine), sum(mem[k] for k in mine), sum(gbs[k] for k in mine), h,
+                                     *numbers[h]))
     if hosts:
         count_on = Counter(where.values())
         plan.do(f"place it on {used[0]}" if shared else
@@ -562,7 +561,7 @@ def create(args):
     # each of an owner's VMs: its chain of scripts (harden+docker,  -> VM -2 runs none), all
     # resolved and checked before anything is created
     chains = per_vm("--script", script or "", per, parse_chain)
-    profs = per_vm("--profile", profile, per, profiles.per_vm_arg) if profile is not None else [None] * per
+    profs = per_vm("--profile", profile or "", per, profiles.per_vm_arg)
     if count * per > 99:
         bad_usage("at most 99 VMs per create")
     require_quorum("no VM can be made")     # before a net or anything else is made

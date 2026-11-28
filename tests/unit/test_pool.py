@@ -110,16 +110,6 @@ def test_token_commands_and_their_order(demo):
         ["acl", "modify", "/pool/pvelab-demo", "--tokens", "pvelab-demo@pve!api", "--roles", "LabAudit"]]
 
 
-def test_two_acls_on_the_pool_only_with_one_role(demo):
-    user_cfg(POOL)
-    netcmd.cmd_net_token(["token", "demo"])
-    acls = [a for a in pveum(demo) if a[0] == "acl"]
-    assert {a[2] for a in acls} == {"/pool/pvelab-demo"} and {a[-1] for a in acls} == {"LabAudit"}
-    assert sorted(a[3:5] for a in acls) == [["--tokens", "pvelab-demo@pve!api"], ["--users", "pvelab-demo@pve"]]
-    roles = [a for a in pveum(demo) if a[0] == "role"]
-    assert roles == [["role", "add", "LabAudit", "--privs", "VM.Audit"]]       # exactly VM.Audit
-
-
 def test_an_existing_role_with_these_privs_is_used(demo):
     user_cfg(POOL + "role:LabAudit:VM.Audit:\n")
     netcmd.cmd_net_token(["token", "demo"])
@@ -263,6 +253,8 @@ def test_user_cfg_parsing():
     assert pools.roles(text) == {"LabAudit": {"VM.Audit"}}
     assert pools.tokens(text) == {"pvelab-demo@pve!api"} and "pvelab-demo@pve" in pools.users(text)
     assert ("/pool/pvelab-demo", "pvelab-demo@pve!api", "LabAudit") in pools.acls(text)
+    assert pools.vm_pools("pool:a::201,202:local-lvm:\npool:b:x:303::\nuser:root@pam:1:0:::::\npool:c::::\n") == \
+        {201: "a", 202: "a", 303: "b"}
 
 
 def test_destroying_a_nets_last_vm_names_its_pool_and_token(demo, monkeypatch):

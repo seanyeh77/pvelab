@@ -25,8 +25,7 @@ def user_cfg():
 
 def lines(text, kind):
     """The fields after kind of each user.cfg line of that kind (pool:NAME:COMMENT:VMIDS:STORAGES: ...).
-    text: user.cfg's text, if read already (else read now: callers pass one read along to agree)."""
-    text = user_cfg() if text is None else text
+    text: user.cfg's text (user_cfg()), read once by each command and passed along, so its checks agree."""
     return [f[1:] for f in (line.strip().split(":") for line in text.splitlines()) if f[0] == kind]
 
 
@@ -34,7 +33,7 @@ def ids(field):
     return [v for v in field.split(",") if v.strip()]
 
 
-def pools(text=None):
+def pools(text):
     """{pool: {"vms": [vmid, ...], "storage": [id, ...]}} of user.cfg's text."""
     return {f[0]: {"vms": [int(v) for v in ids(f[2]) if v.isdigit()] if len(f) > 2 else [],
                    "storage": ids(f[3]) if len(f) > 3 else []} for f in lines(text, "pool") if f}
@@ -45,22 +44,22 @@ def vm_pools(text):
     return {v: p for p, m in pools(text).items() for v in m["vms"]}
 
 
-def roles(text=None):
+def roles(text):
     """{role: set of privileges} of user.cfg's own roles (PVE's built-in ones are not in it)."""
     return {f[0]: set(ids(f[1])) if len(f) > 1 else set() for f in lines(text, "role")}
 
 
-def acls(text=None):
+def acls(text):
     """[(path, user or token, role)] of user.cfg's ACL lines (acl:PROPAGATE:PATH:WHO,...:ROLE,...:)."""
     return [(f[1], who, role) for f in lines(text, "acl") if len(f) > 3
             for who in ids(f[2]) for role in ids(f[3])]
 
 
-def users(text=None):
+def users(text):
     return {f[0] for f in lines(text, "user") if f}
 
 
-def tokens(text=None):
+def tokens(text):
     return {f[0] for f in lines(text, "token") if f}
 
 
@@ -90,18 +89,18 @@ def path_of(n):
     return f"/pool/{pool_name(n)}"
 
 
-def has_pool(n, text=None):
+def has_pool(n, text):
     return not is_plain(n) and pool_name(n) in pools(text)
 
 
-def has_token(n, text=None):
+def has_token(n, text):
     """Whether net n's token user (or its token) is in PVE, even half made."""
     return not is_plain(n) and (user_of(n) in users(text) or token_of(n) in tokens(text))
 
 
 def clone_args(net):
     """qm clone's options for a new VM of net: --pool when the net has one."""
-    return ["--pool", pool_name(net)] if has_pool(net) else []
+    return ["--pool", pool_name(net)] if has_pool(net, user_cfg()) else []
 
 
 def pveum(*args, **kw):
@@ -123,7 +122,7 @@ def add_vms(n, vmids):
 def remove_pool(n):
     """Its members out (the VMs stay), then the pool."""
     p = pool_name(n)
-    m = pools().get(p)
+    m = pools(user_cfg()).get(p)
     if m is None:
         return
     if m["vms"]:
@@ -144,10 +143,9 @@ def role_problem(text=None):
     return None
 
 
-def token_steps(n, text=None, rotate=False):
+def token_steps(n, text, rotate=False):
     """[(what, argv of pveum)] that make net n's token (rotate: its token again), each one only when what it
     makes is not there yet. The token's own add is ("token", ...): its answer holds the secret."""
-    text = user_cfg() if text is None else text
     user, tok, path = user_of(n), token_of(n), path_of(n)
     have = set(acls(text))
     out = []
@@ -164,10 +162,9 @@ def token_steps(n, text=None, rotate=False):
     return out
 
 
-def off_steps(n, text=None):
+def off_steps(n, text):
     """[(what, argv of pveum)] that remove net n's token, its ACLs and its user; the role too when no other
     ACL uses it then."""
-    text = user_cfg() if text is None else text
     user, tok = user_of(n), token_of(n)
     out = [(f"acl {who}", ["acl", "delete", path, "--" + ("tokens" if "!" in who else "users"), who, "--roles", role])
            for path, who, role in acls(text) if who in (user, tok)]
@@ -211,8 +208,9 @@ def with_net(n):
 
 def remove_with_net(n):
     """Net n is removed: its token, its user and their ACLs (the role with the last net's), then its pool."""
-    if has_token(n):
-        remove_token(n, off_steps(n))
+    text = user_cfg()
+    if has_token(n, text):
+        remove_token(n, off_steps(n, text))
     remove_pool(n)
 
 

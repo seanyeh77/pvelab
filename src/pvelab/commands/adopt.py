@@ -144,8 +144,9 @@ def cmd_adopt(args, dry=False):
             "password " + ("as given" if o["password"] else f"none recorded (pvelab passwd {name} sets one)"))
     rules = (["isolation"] if isolated else []) + ["blocks"] + ([f"ssh port {port} from outside"] if exposed and not closed else [])
     plan.do(f"{net}'s rules follow it: {', '.join(rules)}")
-    in_pool = pools.vm_pools(pools.user_cfg()).get(vmid)
-    pool = pools.pool_name(n) if pools.has_pool(n) else None
+    text = pools.user_cfg()
+    in_pool = pools.vm_pools(text).get(vmid)
+    pool = pools.pool_name(n) if pools.has_pool(n, text) else None
     if join := pool and in_pool is None:      # into the net's pool: the plan says it, then it is done
         plan.do(f"put it in {net}'s PVE pool {pool}")
     elif pool and in_pool != pool:

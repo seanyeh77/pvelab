@@ -148,14 +148,9 @@ def each_vm(what, parse, per, k):
     return valid(lambda a: per_vm(what, a, 1 if k else per, parse))
 
 
-def check_profile(per):
-    """The check of a Profile answer, as create reads --profile: a name, or one per VM of an owner."""
-    return valid(lambda a: per_vm("--profile", a, per, profiles.per_vm_arg))
-
-
 def profile_field(names, per):
     """create's Profile field (the form)."""
-    return Field("profile", "Profile", depends=str(per), empty="none", check=check_profile(per),
+    return Field("profile", "Profile", depends=str(per), empty="none", check=each_vm("--profile", profiles.per_vm_arg, per, False),
                  notes=[f"  {', '.join(names)}  ({profiles.PROFILE_DIR})"]
                  + (["  one per VM of an owner: bench, (-1 only)"] if per > 1 else []))
 
@@ -194,17 +189,17 @@ def ask_size(of="", defaults=(CORES, MEM, "")):
                 check=valid(full_disk)))
 
 
-def ask_where(net, tpls, mem, profs=None):
+def ask_where(net, tpls, mem, profs):
     """create's "Where" question (2 or more hosts only): --node auto or --node NAME, as argv words, or []
     when there is nothing to ask. tpls: the template of each of an owner's VMs (aliases); mem: their MB;
-    profs: their profiles (None: none)."""
+    profs: their profiles (each None: none)."""
     if not multi():                          # one host, or no cluster: nothing is asked, as before
         return []
     pin = bridge_host(net)
     if pin:                                  # a plain bridge exists on one host: its VMs stay there
         print(paint(f"  {nets.net_name(net) if nets.resolve(net) else 'the new net'} is on {pin} only", "dim"))
         return []
-    need, gb = sum(mem), disk_need_gb(profs or [None] * len(mem))    # one owner: all their VMs, as create counts
+    need, gb = sum(mem), disk_need_gb(profs)    # one owner: all their VMs, as create counts them
     room = node_room()
     print(paint(f"  {'HOST':<14} {'MEM FREE':>9} {'DISK FREE':>10}  OWNERS THAT FIT", "dim"))
     for n, r in sorted(room.items()):
@@ -461,13 +456,13 @@ class CreateForm:
             except LabError:                    # not a size yet (UsageError too): what fits by the default
                 mems = [MEM] * per
             try:
-                profs = per_vm("--profile", v["profile"], per, profiles.per_vm_arg) if v.get("profile") else None
+                profs = per_vm("--profile", v.get("profile", ""), per, profiles.per_vm_arg)
             except LabError:                    # not a profile (yet): counted without
-                profs = None
+                profs = [None] * per
             out.append(Field("where", "Where", "choice",
                              [("auto", "spread by free space")] + [(h, f"all on {h}") for h in sorted(room)],
                              notes=[f"{h}: {r['mem'] / 1024:.1f} GB memory, {r['disk']} GB disk free;"
-                                    f" {fit_text(fits(r, sum(mems), disk_need_gb(profs or [None] * per)))}"
+                                    f" {fit_text(fits(r, sum(mems), disk_need_gb(profs)))}"
                                     for h, r in sorted(room.items())]))
         return out
 
@@ -674,14 +669,14 @@ class Wizard:
         if "--expose" in argv:                         # create asks again before it starts
             for line in expose_warning([parse_chain(a) for a in scripts], per):
                 print(paint(f"  {line}", "yellow"))
+        prof = ""
         if names := self.data.get("profiles"):
             print(paint(f"  profiles: {', '.join(names)}  ({profiles.PROFILE_DIR})", "dim"))
             prof = ask("Profile (empty: none)" + (", one per VM: bench," if per > 1 else ""), allow_empty=True,
-                       check=check_profile(per))
+                       check=each_vm("--profile", profiles.per_vm_arg, per, False))
             argv += ["--profile", prof] if prof.strip(",") else []
         mems = per_vm("--memory", size[1] if size else MEM, per, parse_mem)
-        profs = per_vm("--profile", argv[argv.index("--profile") + 1], per, profiles.per_vm_arg) \
-            if "--profile" in argv else None
+        profs = per_vm("--profile", prof, per, profiles.per_vm_arg)
         return argv + ask_where(n or net, tpl.split(","), mems, profs)     # last: every size is known
 
     @staticmethod

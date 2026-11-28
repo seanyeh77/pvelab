@@ -5,7 +5,7 @@ import json
 import re
 import ssl
 
-from .. import config, nodes, VERSION
+from .. import config, VERSION, zones
 from ..adopting import stray_line, strays
 from ..blocks import block_label, blocks_load
 from ..config import GUEST_USER, is_external, is_plain, MAX_VMID, STORAGE, STORAGE_FULL_PCT
@@ -249,11 +249,12 @@ def list_json(vms, rows, nets, only_net, only_exposed):
     except LabError as e:                    # a host that does not answer: the rest is still shown
         warn(f"VM status unknown: {e}")
         status = {}
-    pools, here = vm_pools(user_cfg()), this_node()
+    pools, here, addrs = vm_pools(user_cfg()), this_node(), host_addresses()
     ca_sha256, ca_pem = ca_facts(config.read_text(config.PVE_CA))
     out, warnings = [], []
     for n in sorted_nets(shown):
-        plain, gw, name = is_plain(n), gateway_node(n), netinfo.net_name(n)
+        plain, name = is_plain(n), netinfo.net_name(n)
+        gw = None if plain else gateway_host(n)     # None: pvelab's own SDN nets elsewhere (only that host knows)
         known = gw == here                   # its isolation and forwards are in this host's interfaces file
         on = False if plain else (n in exposed) if known else None
 
@@ -279,7 +280,7 @@ def list_json(vms, rows, nets, only_net, only_exposed):
             warnings.append({"kind": "gateway_unknown", "net": name})
         out.append({"name": name, "number": None if plain else n, "cidr": None if plain else str(netinfo.cidr(n)),
                     "gateway": None if plain else str(netinfo.gateway(n)), "bridge": config.bridge(n),
-                    "gateway_node": gw, "internal_host": internal_host(gw),
+                    "gateway_node": gw, "internal_host": addrs.get(gw),
                     "isolated": False if plain else is_isolated(n) if known else None,
                     "exposed": on, "shared": vm(shared[0], shared=True) if shared else None, "owners": owners})
     print(json.dumps({"schema": 1, "pvelab": VERSION, "node": here, "public_host": saved_host(),
@@ -300,18 +301,13 @@ def vm_index(conf, owner, count):
     return 1 if count == 1 else None
 
 
-def gateway_node(n):
-    """The host with net n's gateway, isolation and ssh forwards: this one when its block is here, else the
-    host a take-over record names, else None (pvelab's own SDN nets: only that host knows; an external
-    bridge)."""
-    return None if is_plain(n) else gateway_host(n)
-
-
-def internal_host(node):
-    """node's address on the hosts' network: its address in .members, else (this host) vmbr0's, else None."""
-    if node is None:
-        return None
-    return nodes.members().get(node, {}).get("ip") or (nodes.uplink_ip() if node == this_node() else None)
+def host_addresses():
+    """{host: its address on the hosts' network} (zones.addresses: what SDN's VXLAN uses), or {} when it
+    cannot be told: list --json says null instead of stopping."""
+    try:
+        return zones.addresses()
+    except (LabError, OSError):
+        return {}
 
 
 def ca_facts(text):

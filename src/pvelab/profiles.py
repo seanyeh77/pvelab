@@ -17,10 +17,10 @@ import os
 import re
 from dataclasses import dataclass
 
+from . import config
 from .config import SNIPPET_DIR
 from .helptext import bad_usage
 from .nodes import is_local, run_on, write_on
-from .util import LabError
 
 try:
     import tomllib
@@ -36,7 +36,7 @@ FIRST_DISK, LAST_DISK = 2, 30                # scsi2 .. scsi30 (PVE has scsi0-30
 MAX_DISK_GB = 65536
 DISK_OPTS = {"discard": ("on", "ignore"), "ssd": ("0", "1"), "iothread": ("0", "1"),
              "cache": ("none", "writethrough", "writeback", "directsync", "unsafe")}   # [[disk]] options
-DISK_DEFAULTS = "discard=on,ssd=1"            # as scsi0 has (the templates'): space freed inside goes back to thin
+DISK_DEFAULTS = {"discard": "on", "ssd": "1"}            # as scsi0 has (the templates'): space freed inside goes back to thin
 
 
 @dataclass(frozen=True)
@@ -163,7 +163,7 @@ def qm_value(k, v, no):
 
 def disk_options(d, no):
     """A [[disk]]'s drive options as qm takes them: DISK_DEFAULTS, then what the table sets (true/false: 1/0)."""
-    out = dict(x.split("=") for x in DISK_DEFAULTS.split(","))
+    out = dict(DISK_DEFAULTS)
     for k in DISK_OPTS:
         if k in d:
             v = d[k]
@@ -240,11 +240,8 @@ def copy_snippets(confs, to):
         done.add(s)
         f = f"{SNIPPET_DIR}/{s}"
         src = c.get("_node")
-        try:
-            text = open(f).read() if is_local(src) else run_on(src, "cat", f, quiet=True)
-        except (OSError, LabError):          # not there (here, or over ssh)
-            text = None
-        if text:
+        text = config.read_text(f) if is_local(src) else run_on(src, "cat", f, check=False, quiet=True)
+        if text:                             # else not there (here, or over ssh), or that host does not answer
             write_on(to, f, text)
         else:
             lost.append(s)

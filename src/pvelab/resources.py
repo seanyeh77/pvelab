@@ -108,10 +108,9 @@ def disk_need_gb(profs):
     return sum(EST_DISK_GB + (p.disk_gb if p else 0) for p in profs)
 
 
-def check_resources(n, mem, node, avail, sto, gb=None):
-    """The problems (warnings) if n new VMs needing mem MB and gb GB (default: n clones, disk_need_gb) in
-    all on node look short of memory or VM storage. avail, sto: the host's numbers (host_numbers())."""
-    gb = n * EST_DISK_GB if gb is None else gb
+def check_resources(n, mem, gb, node, avail, sto):
+    """The problems (warnings) if n new VMs needing mem MB and gb GB (disk_need_gb) in all on node look
+    short of memory or VM storage. avail, sto: the host's numbers (host_numbers())."""
     short = mem_shortfall(mem, f"{n} new VM(s)", node, avail)
     problems = [short] if short else []
     pct, free = sto

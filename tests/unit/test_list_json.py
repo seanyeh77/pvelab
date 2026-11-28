@@ -136,21 +136,16 @@ def test_gateway_on_another_host(capsys, lab):
 def test_gateway_of_a_taken_over_vnet(monkeypatch, lab):
     (lab / "interfaces").write_text("")
     monkeypatch.setattr(config, "taken_entry", lambda n: ("vnet1", {"net": 40, "host": "pve2"}))
-    assert listing.gateway_node("40") == "pve2"
+    assert listing.gateway_host("40") == "pve2"
     monkeypatch.setattr(config, "taken_entry", lambda n: None)
-    assert listing.gateway_node("40") is None
+    assert listing.gateway_host("40") is None
 
 
-def test_internal_host_members_before_vmbr0(monkeypatch, lab):
-    (lab / ".members").write_text(json.dumps({"nodename": HERE, "nodelist": {
-        HERE: {"id": 1, "online": 1, "ip": "192.0.2.10"}, "pve2": {"id": 2, "online": 1, "ip": "192.0.2.11"},
-        "pve3": {"id": 3, "online": 0}}}))
-    assert listing.internal_host(HERE) == "192.0.2.10"
-    assert listing.internal_host("pve2") == "192.0.2.11"
-    assert listing.internal_host("pve3") is None                # not this host: no vmbr0 to fall back on
-    assert listing.internal_host(None) is None
-    (lab / ".members").write_text(json.dumps({"nodename": HERE, "nodelist": {HERE: {"id": 1, "online": 1}}}))
-    assert listing.internal_host(HERE) == "192.0.2.1"            # vmbr0's (conftest)
+def test_internal_host_from_the_hosts_addresses(monkeypatch, lab):
+    monkeypatch.setattr(listing.zones, "addresses", lambda: {HERE: "192.0.2.10"})
+    assert listing.host_addresses() == {HERE: "192.0.2.10"}
+    monkeypatch.setattr(listing.zones, "addresses", lambda: __import__("pvelab.util", fromlist=["die"]).die("no IPv4 address on vmbr0"))
+    assert listing.host_addresses() == {}                       # null in the output, not a stop
 
 
 def test_ca(capsys, monkeypatch, lab):
@@ -167,11 +162,6 @@ def test_no_public_host_saved(capsys, monkeypatch, lab):
     monkeypatch.setattr(config, "PUBLIC_HOST_FILE", str(lab / "nothing"))
     monkeypatch.setattr(listing, "public_host", lambda: pytest.fail("asked the outside"))
     assert listed(capsys)["public_host"] is None
-
-
-def test_pools():
-    assert listing.vm_pools("pool:a::201,202:local-lvm:\npool:b:x:303::\nuser:root@pam:1:0:::::\npool:c::::\n") == \
-        {201: "a", 202: "a", 303: "b"}
 
 
 def test_owner_on_two_hosts(capsys, lab):

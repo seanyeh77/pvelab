@@ -166,9 +166,9 @@ def test_create_checks_profiles_first_and_hands_them_on(monkeypatch, profile_dir
 
 def test_space_check_counts_the_profile_disks():
     from pvelab import resources
-    assert resources.check_resources(2, 0, None, None, (10, 30)) == []
+    assert resources.check_resources(2, 0, resources.disk_need_gb([None] * 2), None, None, (10, 30)) == []
     need = 2 * resources.EST_DISK_GB + 52
-    assert f"~{need} GB may be needed" in resources.check_resources(2, 0, None, None, (10, 30), need)[0]
+    assert f"~{need} GB may be needed" in resources.check_resources(2, 0, need, None, None, (10, 30))[0]
 
 
 def test_save_template_refuses_extra_disks(monkeypatch):
